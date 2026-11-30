@@ -16,7 +16,7 @@ macOS 的 RME 通道拆分驱动和配套路由 App。参考 Windows RME WDM 的
 ## 安装与使用
 
 1. 保留并正常安装 RME 官方驱动，连接声卡。
-2. App ZIP 仅供预览。首次安装请打开 `dist/RME-Channel-Router-0.2.0.pkg`，按安装器提示完成安装后重启 macOS。已安装 0.2.0 通道驱动时，可用 `dist/RME-Channel-Router-App-0.2.1.pkg` 单独更新界面。
+2. 下载并打开 [v0.2.1 完整安装包](https://github.com/GeekAudio/RME-Channel-Router/releases/download/v0.2.1/RME-Channel-Router-0.2.1.pkg)，按提示安装 App、HAL 驱动和桥接服务，然后重启 Mac。
 3. 从“应用程序”打开 RME Channel Router，启动路由，并允许麦克风访问。为应用分配输出时，按 macOS 提示允许系统音频录制。
 4. 系统设置 → 声音、录制软件或会议应用中，选择所需的 `RME AN 1/2 · 播放/录制` 等通道。
 5. App 内选择应用对应的输出。关闭窗口后仍在菜单栏运行；退出 App 会停止桥接和进程分流。
