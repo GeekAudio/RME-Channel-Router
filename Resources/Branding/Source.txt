@@ -1,0 +1,20 @@
+Final icon: RouterIcon.png
+
+Base and RME wordmark:
+Extracted without modification from the user's installed official TotalMix application:
+/Applications/Totalmix.app/Contents/Resources/AppIcon.icns
+1024px PNG retained as Official/TotalMix-Icon-Reference.png.
+The final wordmark region (y=710..879 at 1024px) is pixel-identical to that original asset.
+Original base silhouette and lettering proportions are retained.
+
+Official white vector wordmark reference:
+https://archiv.rme-audio.de/en/press/logos.php
+https://archiv.rme-audio.de/download/press/RME_logo_white.zip
+Original AI/EPS files retained in Official/.
+
+Final function motif:
+script/design_icon.swift draws a flat send/return path and centered audio bars at (512,428).
+Diameter is 498px, matched to the original TotalMix functional badge.
+No generated RME text, no added bevel, drop shadow, or 3D effect.
+
+Earlier icon concepts used built-in ImageGen. They are retained only as design drafts.

@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+SERVICE='com.geekaudio.RMEChannelRouter.Bridge'
+HELPER="/Library/PrivilegedHelperTools/$SERVICE"
+PLIST="/Library/LaunchDaemons/$SERVICE.plist"
+chown -R root:wheel '/Library/Audio/Plug-Ins/HAL/RMEChannelRouter.driver'
+chmod -R go-w '/Library/Audio/Plug-Ins/HAL/RMEChannelRouter.driver'
+chown root:wheel "$HELPER" "$PLIST"
+chmod 755 "$HELPER"
+chmod 644 "$PLIST"
+if [ -d '/Applications/RME Channel Router.app' ]; then
+    chown -R root:wheel '/Applications/RME Channel Router.app'
+    chmod -R go-w '/Applications/RME Channel Router.app'
+fi
+launchctl bootout "system/$SERVICE" >/dev/null 2>&1 || true
+launchctl bootstrap system "$PLIST"
+echo 'RME Channel Router installed. Restart macOS to load the HAL driver. No RME/TotalMix configuration was changed.'
+exit 0

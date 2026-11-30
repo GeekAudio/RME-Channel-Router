@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+BASE='/Library/Application Support/RME Channel Router'
+for target in "$BASE" '/Library/Audio/Plug-Ins/HAL/RMEChannelRouter.driver' '/Library/PrivilegedHelperTools/com.geekaudio.RMEChannelRouter.Bridge' '/Library/LaunchDaemons/com.geekaudio.RMEChannelRouter.Bridge.plist' '/Applications/RME Channel Router.app'; do
+    if [ -L "$target" ]; then echo "Refusing to replace a symbolic link: $target" >&2; exit 1; fi
+done
+BACKUP="$BASE/Backups/$(date +%Y%m%d-%H%M%S)"
+for target in '/Library/Audio/Plug-Ins/HAL/RMEChannelRouter.driver' '/Library/PrivilegedHelperTools/com.geekaudio.RMEChannelRouter.Bridge' '/Library/LaunchDaemons/com.geekaudio.RMEChannelRouter.Bridge.plist' '/Applications/RME Channel Router.app'; do
+    if [ -e "$target" ]; then
+        mkdir -p "$BACKUP"
+        ditto "$target" "$BACKUP/$(basename "$target")"
+    fi
+done
+exit 0

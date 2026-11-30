@@ -1,0 +1,39 @@
+RME Channel Router 0.1.1 / build 2 — Mole-style UI refactor
+
+Reference:
+- User-supplied /Users/geek/Downloads/Mole.dmg, mounted read-only.
+- Mole 1.18.0 / build 343; native SwiftUI/AppKit frameworks confirmed in bundle dependencies.
+- Observed main hierarchy: centered capsule navigation, page toolbar, full-width scrolling content.
+- The supplied bundle contains binaries/resources; this refactor follows its observable UI hierarchy rather than claiming identical private source implementation.
+
+Structure:
+- RouterApp: scenes and delegate only; RouterCommands: keyboard/menu commands.
+- ContentView: common shell, adaptive backdrop, header, hardware strip, feature content, footer.
+- TopNavigationView: centered top tabs, stable identifiers and selection.
+- RouterHeaderView: top navigation, independent settings button, transport control.
+- ApplicationRoutesView / RouteRow / InstallBanner: filtering, saved assignments and output pickers.
+- ChannelsView / ChannelTableView: compact playback/recording table.
+- SettingsView: shared content for settings tab and standalone settings window.
+- Models / RouterStore / AudioService: existing state ownership, persistence and serial audio-control boundary retained.
+
+User requirements:
+- Sidebar removed; top tabs used for application routing, channel devices and settings/install.
+- Interface follows system light/dark appearance. No forced preferredColorScheme remains.
+- UI logo removed. Right-side gear opens the native settings window.
+- Explicit point fonts and fixed Dynamic Type size retained.
+- All 15 stereo playback and 15 stereo recording rows retained at the observed 48 kHz / 30-channel UFX configuration.
+
+Validation:
+- Release build passes; installed app and build output hashes match.
+- Installed app passes strict/deep codesign verification.
+- Top tab mouse navigation and Cmd-1/2/3 confirmed.
+- Standalone settings button opens the settings scene.
+- Native app light appearance visually inspected under the current system appearance.
+- Dark canvas/layout was visually inspected before replacing the forced appearance with system-adaptive colors.
+- Existing Microsoft Edge -> ADAT 13/14 assignment retained.
+- Window pin setting synchronizes between main controls and settings; restored to off after testing.
+- Original installed App backed up under Backups/App-before-Mole-UI-20261103-162920/.
+- Deployment: /Applications/RME Channel Router.app, version 0.1.1 build 2.
+- Installer: dist/RME-Channel-Router-0.1.1.pkg.
+
+This is UI/deployment verification. It does not replace the outstanding real audio / Core Audio host validation recorded in Validation-2026-11-03.txt.

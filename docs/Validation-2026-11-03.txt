@@ -1,0 +1,38 @@
+RME Channel Router 0.1.0 — validation on 2026-11-03
+
+Build:
+- Host: macOS 26.7.2 / x86_64, Xcode 26.6.
+- App, HAL plug-in and XPC shared-memory helper compile successfully.
+- Extracted full installer payload passes codesign --verify --deep --strict for App and HAL bundle.
+- Installer contains App, HAL driver, helper, launchd service, both privacy descriptions and maintenance package.
+- Installer component relocation disabled; shell scripts and plists validate.
+- The HAL binary has no undefined references to client AudioObject/AudioHardware APIs.
+
+Offline / process tests:
+- 15 stereo playback + 15 stereo recording device models.
+- Distinct audio carried through all 30 numbered channels.
+- Multiple recording readers receive identical samples at the same timestamp.
+- Format validation and current-rate-only property behavior.
+- Clock and generation handling, ring overwrite rejection, NaN/Inf silence.
+- Concurrent history readers/writer and interleaved/planar AudioBufferList access.
+- Real XPC service test with independently mapped shared audio memory.
+- Unknown commands rejected; test launchd job removed after completion.
+
+App checks:
+- Live Core Audio discovery sees Fireface UFX with 30 input and 30 output channels, currently 48 kHz.
+- Channel page shows all 15 rows in a table, with playback and recording side by side.
+- Saved Microsoft Edge output assignment survives rebuilding/relaunching.
+- Root view and settings pin Dynamic Type to a fixed size, with explicit point fonts.
+- Original TotalMix base and wordmark retained; wordmark pixels verified identical.
+
+Not yet proved:
+- Loading this final HAL build in the Core Audio driver host.
+- Actual speaker output, physical input, TotalMix hardware Loopback recording, and per-process audio forwarding.
+- Recovery after physical reconnect / sample-rate changes during real audio; sustained stability and load.
+
+Current installation state observed:
+- A previous driver-only package is installed and its helper service is running.
+- The companion App has not been installed into /Applications.
+- System virtual device count remains 0. The preview channel table is hardware inventory, not proof of HAL deployment.
+- Use the final full package and restart macOS before hardware validation.
+- Final full package: dist/RME-Channel-Router-0.1.0.pkg.
