@@ -1,27 +1,37 @@
 # RME Channel Router
 
-macOS 的 RME 通道拆分驱动和配套路由 App。参考 Windows RME WDM 的立体声通道划分，从 Core Audio 读取当前硬件的输入、输出及通道名称。当前 App 为 0.2.1 本机开发版，非 RME 官方发行。
+macOS 的通道拆分驱动和配套路由 App。参考 Windows RME WDM 的立体声通道划分，从 Core Audio 读取硬件的输入、输出和通道名称，让各组通道可在系统中独立选择，也可为 Safari 等应用指定输出。由 GeekAudio 独立开发。
 
-## 提供的功能
+## 下载与安装
 
-- 输入和输出独立枚举。Fireface UFX 在 44.1 kHz 下为 15 组播放、15 组录制。Digiface USB 在 48 kHz 下为 17 组播放、16 组录制，其中 33/34 为 Phones 输出。
-- 支持 RME 及通过 USB、FireWire、PCI 或 Thunderbolt 连接的 Core Audio 声卡。每个方向最多 512 路，支持单向设备和 8–384 kHz Float32 PCM 流。奇数布局的最后一个单声道在立体声虚拟录制端复制到左右声道，播放时取左右平均值。
-- 采样率或通道数改变时重新枚举，应用分配按通道名重新定位。找不到对应输出时暂停该分配。
-- 为应用保存指定输出通道。按进程归属识别 Safari 等应用由 launchd 启动的 WebKit 音频进程。
-- 录制读取 RME 官方驱动返回的信号。TotalMix 开启某组硬件输出的 Loopback 后，对应录制设备读取该输出混音，替代该组物理输入。
-- 菜单栏运行、可选登录启动、窗口置顶；应用分配按硬件身份保存。旧版仅有驱动 UID 的规则可在设置中手动导入。
-- 主窗口默认宽 700 点，最窄 620 点。顶部胶囊 Tab 切换页面，应用列表并排显示应用、输出和状态，通道表格并排对照播放和录制。
-- 界面深浅跟随系统，字号固定；右上角齿轮可独立打开设置窗口，主界面不显示 Logo。
+支持 macOS 14.2 及以上，安装包同时支持 Intel 和 Apple 芯片，内含 App 0.2.1、HAL 驱动 0.2.0 和桥接服务。请登录有仓库访问权限的 GitHub 账号下载。
 
-## 安装与使用
+[下载 v0.2.1 完整安装包](https://github.com/GeekAudio/RME-Channel-Router/releases/download/v0.2.1/RME-Channel-Router-0.2.1.pkg) · [SHA-256 校验文件](https://github.com/GeekAudio/RME-Channel-Router/releases/download/v0.2.1/SHA256SUMS.txt)
 
-1. 保留并正常安装 RME 官方驱动，连接声卡。
-2. 下载并打开 [v0.2.1 完整安装包](https://github.com/GeekAudio/RME-Channel-Router/releases/download/v0.2.1/RME-Channel-Router-0.2.1.pkg)，按提示安装 App、HAL 驱动和桥接服务，然后重启 Mac。
-3. 从“应用程序”打开 RME Channel Router，启动路由，并允许麦克风访问。为应用分配输出时，按 macOS 提示允许系统音频录制。
-4. 系统设置 → 声音、录制软件或会议应用中，选择所需的 `RME AN 1/2 · 播放/录制` 等通道。
-5. App 内选择应用对应的输出。关闭窗口后仍在菜单栏运行；退出 App 会停止桥接和进程分流。
+App、HAL 驱动与桥接服务采用 ad-hoc 签名，安装包未经 Developer ID 签名或 Apple 公证。将安装包和校验文件放在同一目录，可运行 `shasum -a 256 -c SHA256SUMS.txt` 核对。
 
-所有通道名称以原始通道为准：Main 通常分配至 AN 1/2，Phones 1/2 通常分配至 PH 9/10、PH 11/12。这些 TotalMix Control Room 名称不会额外增加设备数。
+1. 使用 RME 声卡时，先安装对应型号的 RME 官方驱动并连接声卡。
+2. 打开完整安装包，按提示安装，然后重启 Mac。
+3. 从「应用程序」打开 RME Channel Router，选中声卡并点击「启动路由」。所选声卡有输入通道时，按提示允许麦克风访问。
+
+## 选择系统通道与应用输出
+
+- **系统播放与录制**。在「通道设备」查看通道名称，再到「系统设置 → 声音」或录制软件中选择所需设备，例如 `RME AN 1/2 · 播放` 或 `RME AN 1/2 · 录制`。
+- **应用分流**。打开目标应用，在 Router 的「应用分流」页为该应用选择输出通道。按 macOS 提示允许系统音频录制。选择「系统默认」可让该应用恢复跟随系统输出。Router 按进程归属识别 Safari 的 WebKit 音频进程。
+- **后台运行与设置**。关闭窗口后 Router 继续在菜单栏运行。退出 App 会停止桥接和进程分流。右上角齿轮可打开设置，启用登录启动和窗口置顶。界面深浅跟随系统，字号固定。
+
+## 声卡与通道布局
+
+播放与录制方向分别按 Core Audio 通道配对，组数随声卡和采样率变化。
+
+| 声卡 | 采样率 | 播放 | 录制 |
+| --- | --- | ---: | ---: |
+| Fireface UFX | 44.1 kHz | 15 组 | 15 组 |
+| Digiface USB | 48 kHz | 17 组（含 Phones 33/34） | 16 组 |
+
+- 支持 RME 及通过 USB、FireWire、PCI 或 Thunderbolt 连接的兼容 Core Audio 声卡。每个方向最多 512 路，支持单向设备和 8–384 kHz Float32 PCM 流。奇数布局的最后一路按单声道处理，录制时复制到左右声道，播放时取左右平均值。
+- 应用分流规则按声卡保存。采样率或通道数改变时，Router 重新枚举并按通道名匹配原有规则。找不到对应输出时暂停该规则。旧版仅有驱动 UID 的规则可在设置中手动导入。
+- 通道名称以硬件报告为准。TotalMix 的 Main、Phones 1 和 Phones 2 是已分配的硬件输出。在 Fireface UFX 上，常见分配为 AN 1/2、PH 9/10 和 PH 11/12。
 
 ## TotalMix 与 Loopback
 
@@ -43,11 +53,9 @@ bash script/package.sh
 
 构建产物位于 `~/Library/Caches/RMEChannelRouter/Build`，安装包与 App ZIP 位于 `dist`。使用缓存目录构建是为了避免 Documents 的文件提供程序给 `.app` 写入 Finder 元数据而破坏签名。Codex Run 按钮执行 `script/build_and_run.sh`。
 
-App、HAL 插件、共享内存服务使用本机 ad-hoc 签名；安装包未使用 Developer ID 签名或公证。
-
 测试覆盖 UFX、Digiface、单向及奇数通道枚举、通道名重定位、设备身份隔离、30 路信号的映射、多录制客户端读取、格式拒绝、采样率属性、时钟、环形历史缓冲、失效数据、非数值数据、XPC 内存映射和无效命令。
 
-这些是离线 / 本机进程测试，不能代替安装后在 Core Audio 宿主中的加载、实际扬声器输出、Loopback 录制、进程分流、热插拔、变采样率与长期稳定性验证。首版需要完成这些硬件测试后再作为稳定版本使用。
+已在 Digiface USB（48 kHz）上实测 Safari 分流至 Phones 33/34，TotalMix 左右声道均有电平，耳机可听到测试音。Loopback 录制、热插拔、切换采样率和长期稳定性仍需实机验证。
 
 ## 结构
 
@@ -60,9 +68,9 @@ App、HAL 插件、共享内存服务使用本机 ad-hoc 签名；安装包未�
 
 ## 卸载和回退
 
-运行 `dist/卸载 RME Channel Router.command`，输入管理员密码。工具卸载本项目服务，并把本项目的 App 和驱动移至 `/Users/Shared/RMEChannelRouter-Uninstalled-时间/`，保留原 RME 驱动和 TotalMix 配置，然后重启 macOS。App 规则保存在本用户的偏好设置中，卸载工具不会删除。
+退出 Router 后，从仓库运行 `bash script/uninstall.command`，或双击构建产物中的 `dist/卸载 RME Channel Router.command`。输入管理员密码后，脚本停止桥接服务并把 App、驱动及服务文件移至 `/Users/Shared/RMEChannelRouter-Uninstalled-时间/`。完成后手动重启 Mac。原 RME 驱动、TotalMix 配置和 Router 的应用分流规则均保留。
 
-更新前的本项目产物备份在 `/Library/Application Support/RME Channel Router/Backups/`。本次 TotalMix 重置前的工作区保存在本地 `Backups/TotalMix-before-reset-20261103-150257/`；该目录不纳入源码或安装包。
+完整安装包覆盖旧版本之前，会将已有组件备份到 `/Library/Application Support/RME Channel Router/Backups/`。
 
 ## 官方参考
 
