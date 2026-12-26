@@ -42,14 +42,19 @@ inline std::string devicePairName(AudioDeviceID id, bool input, unsigned pair, u
     return pairLabel(first.UTF8String,
                      channelName(id,scope,pair*2+2).UTF8String,pair);
 }
-inline bool isRME(AudioDeviceID id){NSString* name=stringProperty(id,kAudioObjectPropertyName);NSString* maker=stringProperty(id,kAudioObjectPropertyManufacturer);NSString* uid=stringProperty(id,kAudioDevicePropertyDeviceUID);return ![uid hasPrefix:@"com.geekaudio.rme."]&&([maker localizedCaseInsensitiveContainsString:@"RME"]||[name localizedCaseInsensitiveContainsString:@"Fireface"]);}
+inline HardwareFamily deviceFamily(AudioDeviceID id) {
+    return hardwareFamily(stringProperty(id,kAudioObjectPropertyManufacturer).UTF8String,
+                          stringProperty(id,kAudioObjectPropertyName).UTF8String,
+                          stringProperty(id,kAudioDevicePropertyModelUID).UTF8String,
+                          stringProperty(id,kAudioDevicePropertyDeviceUID).UTF8String);
+}
 inline bool isSelectableHardware(AudioDeviceID id) {
     const auto transport = property<UInt32>(id,kAudioDevicePropertyTransportType);
     if (transport == kAudioDeviceTransportTypeVirtual || transport == kAudioDeviceTransportTypeAggregate ||
         [stringProperty(id,kAudioDevicePropertyDeviceUID) hasPrefix:@"com.geekaudio.rme."]) return false;
-    return isRME(id) || transport == kAudioDeviceTransportTypeUSB ||
+    return transport == kAudioDeviceTransportTypeUSB ||
            transport == kAudioDeviceTransportTypeFireWire || transport == kAudioDeviceTransportTypePCI ||
-           transport == kAudioDeviceTransportTypeThunderbolt;
+           transport == kAudioDeviceTransportTypeThunderbolt || deviceFamily(id) != HardwareFamily::Other;
 }
 inline AudioDeviceID findDevice(NSString* uid){for(auto d:objects(kAudioObjectSystemObject,kAudioHardwarePropertyDevices))if(isSelectableHardware(d) && [deviceKey(d) isEqualToString:uid])return d;return 0;}
 inline bool floatStreams(AudioDeviceID id,UInt32 scope){

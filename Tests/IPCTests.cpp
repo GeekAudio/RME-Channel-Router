@@ -5,6 +5,10 @@ int main(int argc,char** argv){
     if(argc!=2)return 2;
     rme::Mapping first,second;
     if(!first.open(argv[1],false)||!second.open(argv[1],false)){std::cerr<<"Failed to map XPC memory\n";return 1;}
+    rme::EndpointMask hidden, received;
+    hidden.set(0);hidden.set(rme::kPairs + 255);
+    first.get()->hiddenEndpoints.store(hidden);
+    if(!second.get()->hiddenEndpoints.load(received)||received!=hidden)return 1;
     first.get()->recording[14].write(14,12345,.25f,-.5f);
     float l=0,r=0;if(!second.get()->recording[14].read(14,12345,l,r)||l!=.25f||r!=-.5f)return 1;
     first.close();if(!second.get()->recording[14].read(14,12345,l,r))return 1;

@@ -16,6 +16,9 @@ std::atomic<Shared*> shared{nullptr};
 std::atomic<UInt32> refs{1};
 struct Endpoint { std::atomic<uint32_t> rate{44100},running{0}; std::atomic<bool> pending{false},alive{false}; };
 Endpoint endpoints[kPairs*2];
+std::mutex deviceListMutex;
+EndpointMask publishedDevices;
+std::array<std::string, kPairs * 2> publishedNames;
 dispatch_source_t timer=nullptr;
 uint64_t fallbackHost=0;
 const double ticks=ticksPerSecond();
@@ -27,7 +30,12 @@ bool input(unsigned n){return n>=kPairs;}
 unsigned pair(unsigned n){return n%kPairs;}
 bool rightScope(unsigned n,AudioObjectPropertyScope scope){return scope==kAudioObjectPropertyScopeGlobal||scope==(input(n)?kAudioObjectPropertyScopeInput:kAudioObjectPropertyScopeOutput);}
 unsigned count(bool in){auto* s=shared.load();return s?std::min(kPairs,pairCount(in?s->inputs.load():s->outputs.load())):0;}
-std::vector<AudioObjectID> devices(){std::vector<AudioObjectID> d;for(unsigned n=0;n<kPairs*2;n++)if(pair(n)<count(input(n)))d.push_back(deviceID(n));return d;}
+std::vector<AudioObjectID> devices(){
+    std::lock_guard lock(deviceListMutex);
+    std::vector<AudioObjectID> list;
+    for(unsigned n=0;n<kPairs*2;n++)if(publishedDevices[n])list.push_back(deviceID(n));
+    return list;
+}
 std::string uid(unsigned n){return "com.geekaudio.rme."+std::string(input(n)?"input.":"output.")+std::to_string(pair(n)+1);}
 std::string label(unsigned n) {
     auto* s=shared.load();
@@ -38,6 +46,49 @@ std::string label(unsigned n) {
         if(!name.empty())return name;
     }
     return pairLabel("","",p);
+}
+std::string channelNumber(unsigned channel, unsigned width) {
+    // HAL only exposes plain strings. The sans-serif digits U+1D7E2–U+1D7EB
+    // have equal advances in Sound Settings and an unmarked zero.
+    static constexpr const char* digits[] = {"𝟢","𝟣","𝟤","𝟥","𝟦","𝟧","𝟨","𝟩","𝟪","𝟫"};
+    auto number = std::to_string(channel);
+    if (number.size() < width) number.insert(0, width - number.size(), '0');
+    std::string result;
+    for (char digit : number) result += digits[digit - '0'];
+    return result;
+}
+std::string channelName(unsigned n, unsigned channels, unsigned width, bool portFirst) {
+    unsigned first = pair(n) * 2 + 1;
+    std::string range = channelNumber(first, width);
+    std::string suffix = " " + std::to_string(first);
+    if (first != channels) {
+        range += "/" + channelNumber(first + 1, width);
+        suffix += "/" + std::to_string(first + 1);
+    }
+    auto name = label(n);
+    // Preserve port-local numbering, e.g. UFX hardware channels 15/16 are ADAT 1/2.
+    if (name.size() > suffix.size() && name.ends_with(suffix)) name.resize(name.size() - suffix.size());
+    return portFirst ? name + " " + range : range + " · " + name;
+}
+// Prefer a common left edge for the port names. For mixed layouts such as
+// UFX, lead with hardware numbers if alphabetical order would move a port.
+void updateNames(bool recording, unsigned channels, unsigned width) {
+    const unsigned base = recording ? kPairs : 0;
+    const unsigned end = base + std::min(kPairs, pairCount(channels));
+    const char* prefix = recording ? "RME 录制 · " : "RME 播放 · ";
+    bool ordered = true;
+    for (unsigned n = base; n < end; ++n) {
+        publishedNames[n] = prefix + channelName(n, channels, width, true);
+        if (n > base && publishedNames[n] <= publishedNames[n-1]) ordered = false;
+    }
+    if (!ordered) {
+        for (unsigned n = base; n < end; ++n)
+            publishedNames[n] = prefix + channelName(n, channels, width, false);
+    }
+}
+std::string endpointName(unsigned n) {
+    std::lock_guard lock(deviceListMutex);
+    return publishedNames[n];
 }
 CFStringRef str(const std::string& s){return CFStringCreateWithCString(nullptr,s.c_str(),kCFStringEncodingUTF8);}
 AudioStreamBasicDescription format(unsigned n){
@@ -51,33 +102,57 @@ void changed(AudioObjectID id,std::initializer_list<AudioObjectPropertySelector>
 void poll(){
     if(!shared.load()&&memory.open())shared.store(memory.get());
     auto* s=shared.load();if(!s)return;
-    static unsigned oldIn=0,oldOut=0;
     static uint32_t oldMetadata=0;
-    auto ni=count(true),no=count(false),metadata=s->metadataVersion.load();
+    static unsigned oldInputs=0, oldOutputs=0;
+    static EndpointMask lastHidden;
+    EndpointMask hidden;
+    if (s->hiddenEndpoints.load(hidden)) lastHidden = hidden;
+    auto metadata=s->metadataVersion.load();
+    auto inputs=s->inputs.load(), outputs=s->outputs.load();
+    auto ni=pairCount(inputs), no=pairCount(outputs);
+    bool namesChanged = metadata != oldMetadata || inputs != oldInputs || outputs != oldOutputs;
     auto rate=s->rate.load();
-    bool valid=rate>=8000 && rate<=384000;
+    bool valid=supportedSampleRate(rate);
     bool bridgeAlive=s->alive();
-    // New objects must report their hardware rate on the first host query.
+    EndpointMask next;
     for(unsigned n=0;n<kPairs*2;n++){
-        unsigned previous=input(n)?oldIn:oldOut,current=input(n)?ni:no;
-        if(pair(n)>=previous && pair(n)<current && valid)endpoints[n].rate.store(rate);
+        next[n] = pair(n)<(input(n)?ni:no) && !lastHidden[n];
     }
-    if(ni!=oldIn || no!=oldOut)
+    EndpointMask previous;
+    EndpointMask aliveChanges;
+    {
+        std::lock_guard lock(deviceListMutex);
+        if (namesChanged) {
+            unsigned width = std::max(inputs, outputs) > 99 ? 3 : 2;
+            updateNames(false, outputs, width);
+            updateNames(true, inputs, width);
+        }
+        previous = publishedDevices;
+        for (unsigned n=0; n<kPairs*2; n++) {
+            auto& e = endpoints[n];
+            // New objects must report their hardware rate and liveness on the first host query.
+            if (next[n] && !previous[n] && valid) e.rate.store(rate);
+            bool alive = next[n] && bridgeAlive && e.rate.load()==rate;
+            aliveChanges[n] = e.alive.exchange(alive)!=alive;
+        }
+        publishedDevices = next;
+    }
+    if(next!=previous)
         changed(kAudioObjectPlugInObject,{kAudioPlugInPropertyDeviceList,kAudioObjectPropertyOwnedObjects});
     for(unsigned n=0;n<kPairs*2;n++){
         auto& e=endpoints[n];
-        bool present=pair(n)<(input(n)?ni:no);
-        bool alive=present && bridgeAlive && e.rate.load()==rate;
-        if(e.alive.exchange(alive)!=alive && present)changed(deviceID(n),{kAudioDevicePropertyDeviceIsAlive});
-        if(!present)continue;
-        if(metadata!=oldMetadata){
+        if(!next[n])continue;
+        if(aliveChanges[n] && previous[n])changed(deviceID(n),{kAudioDevicePropertyDeviceIsAlive});
+        if(namesChanged && previous[n]){
             changed(deviceID(n),{kAudioObjectPropertyName});
             changed(streamID(n),{kAudioObjectPropertyName});
         }
         if(host && valid && e.rate.load()!=rate && !e.pending.exchange(true))
             if(host->RequestDeviceConfigurationChange(host,deviceID(n),rate,nullptr)!=0)e.pending.store(false);
     }
-    oldIn=ni;oldOut=no;oldMetadata=metadata;
+    oldMetadata=metadata;
+    oldInputs=inputs;
+    oldOutputs=outputs;
 }
 OSStatus initialize(AudioServerPlugInDriverRef,AudioServerPlugInHostRef h){
     host=h;fallbackHost=mach_absolute_time();
@@ -92,7 +167,7 @@ OSStatus destroy(AudioServerPlugInDriverRef,AudioObjectID){return kAudioHardware
 OSStatus client(AudioServerPlugInDriverRef,AudioObjectID id,const AudioServerPlugInClientInfo*){return isDevice(id)?0:kAudioHardwareBadObjectError;}
 OSStatus perform(AudioServerPlugInDriverRef,AudioObjectID id,UInt64 action,void*){
     if(!isDevice(id))return kAudioHardwareBadObjectError;
-    auto& e=endpoints[endpoint(id)];if(action<8000||action>384000){e.pending.store(false);return kAudioDeviceUnsupportedFormatError;}
+    auto& e=endpoints[endpoint(id)];if(!supportedSampleRate(action)){e.pending.store(false);return kAudioDeviceUnsupportedFormatError;}
     // The host re-queries the formats when this configuration transaction returns.
     e.rate.store(uint32_t(action));e.pending.store(false);
     return 0;
@@ -123,7 +198,7 @@ OSStatus get(AudioServerPlugInDriverRef,AudioObjectID id,pid_t,const AudioObject
     case kAudioObjectPropertyBaseClass:return v(AudioClassID(plug?kAudioObjectClassID:dev?kAudioObjectClassID:kAudioObjectClassID));
     case kAudioObjectPropertyClass:return v(AudioClassID(plug?AudioClassID(kAudioPlugInClassID):dev?AudioClassID(kAudioDeviceClassID):AudioClassID(kAudioStreamClassID)));
     case kAudioObjectPropertyOwner:return v(AudioObjectID(plug?kAudioObjectUnknown:dev?kAudioObjectPlugInObject:deviceID(n)));
-    case kAudioObjectPropertyName:return text(plug?"RME Channel Router":"RME "+label(n)+(input(n)?" · 录制":" · 播放"));
+    case kAudioObjectPropertyName:return text(plug?"RME Channel Router":endpointName(n));
     case kAudioObjectPropertyManufacturer:return text("GeekAudio");
     case kAudioObjectPropertyCustomPropertyInfoList:return empty();
     case kAudioObjectPropertyOwnedObjects:
@@ -206,7 +281,7 @@ OSStatus io(AudioServerPlugInDriverRef,AudioObjectID id,AudioObjectID stream,UIn
     if(!isDevice(id)||stream!=streamID(endpoint(id))||!cycle||!buffer||frames>kFrames)return kAudioHardwareIllegalOperationError;
     int n=endpoint(id);auto* samples=static_cast<float*>(buffer);auto* s=shared.load();bool in=input(n);
     if((in&&op!=kAudioServerPlugInIOOperationReadInput)||(!in&&op!=kAudioServerPlugInIOOperationWriteMix))return kAudioHardwareUnsupportedOperationError;
-    if(!s||!s->alive()||pair(n)>=count(in)||endpoints[n].rate.load()!=s->rate.load()){if(in)memset(buffer,0,frames*8);return 0;}
+    if(!s||!endpoints[n].alive.load()||!s->alive()||pair(n)>=count(in)||endpoints[n].rate.load()!=s->rate.load()){if(in)memset(buffer,0,frames*8);return 0;}
     auto time=in?cycle->mInputTime.mSampleTime:cycle->mOutputTime.mSampleTime;
     if(!std::isfinite(time)||time<0||time>double(INT64_MAX-kFrames)){if(in)memset(buffer,0,frames*8);return 0;}
     auto frame=int64_t(std::llround(time));auto gen=s->generation.load();auto& history=in?s->recording[pair(n)]:s->playback[pair(n)];

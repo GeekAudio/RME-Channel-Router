@@ -27,13 +27,11 @@ void refreshRoute(ProcessRoute& route,float gain) {
 void refreshRoutes(){
     for(auto& [key,route]:routes){try{refreshRoute(*route,gains[key]);}catch(const std::exception& e){route->error=e.what();}}
 }
-NSArray* pairList(AudioDeviceID id,bool in){
-    NSMutableArray* pairs=[NSMutableArray array];auto count=channels(id,in?kAudioObjectPropertyScopeInput:kAudioObjectPropertyScopeOutput);
-    bool alias = in && outputLabels && isRME(id);
-    auto outputCount = channels(id,kAudioObjectPropertyScopeOutput);
+NSArray* pairList(AudioDeviceID id, bool in, unsigned count, unsigned aliasOutputs = 0) {
+    NSMutableArray* pairs=[NSMutableArray array];
     for(uint32_t p=0;p<pairCount(count)&&p<kPairs;p++){
-        bool useInput = in && !(alias && p < pairCount(outputCount));
-        std::string name = devicePairName(id,useInput,p,useInput ? count : outputCount);
+        bool useAlias = in && p < pairCount(aliasOutputs);
+        std::string name = devicePairName(id,in && !useAlias,p,useAlias ? aliasOutputs : count);
         [pairs addObject:@{@"id":@(p),@"name":@(name.c_str()),@"firstChannel":@(p*2+1),@"width":@(std::min(2u,count-2*p))}];
     }return pairs;
 }
@@ -43,12 +41,25 @@ extern "C" char* RME_CopySnapshot(void){@autoreleasepool {
     for(auto d:objects(kAudioObjectSystemObject,kAudioHardwarePropertyDevices)){
         NSString* uid=stringProperty(d,kAudioDevicePropertyDeviceUID);if([uid hasPrefix:@"com.geekaudio.rme."])virtualDevices++;
         if(!isSelectableHardware(d))continue;
-        [devices addObject:@{@"id":@(d),@"uid":deviceKey(d),@"isRME":@(isRME(d)),@"legacyUID":uid,@"name":stringProperty(d,kAudioObjectPropertyName),@"rate":@(property<Float64>(d,kAudioDevicePropertyNominalSampleRate)),@"inputChannels":@(channels(d,kAudioObjectPropertyScopeInput)),@"outputChannels":@(channels(d,kAudioObjectPropertyScopeOutput)),@"inputs":pairList(d,true),@"outputs":pairList(d,false)}];
+        auto inputs = channels(d,kAudioObjectPropertyScopeInput);
+        auto outputs = channels(d,kAudioObjectPropertyScopeOutput);
+        if (!inputs && !outputs) continue;
+        auto family = deviceFamily(d);
+        bool mixer = family == HardwareFamily::TotalMix;
+        [devices addObject:@{
+            @"id":@(d), @"uid":deviceKey(d), @"legacyUID":uid,
+            @"isRME":@(family != HardwareFamily::Other), @"usesTotalMix":@(mixer),
+            @"name":stringProperty(d,kAudioObjectPropertyName),
+            @"rate":@(property<Float64>(d,kAudioDevicePropertyNominalSampleRate)),
+            @"inputChannels":@(inputs), @"outputChannels":@(outputs),
+            @"inputs":pairList(d,true,inputs,mixer && outputLabels ? outputs : 0),
+            @"outputs":pairList(d,false,outputs)
+        }];
     }
     NSMutableArray* states=[NSMutableArray array];for(const auto& [key,route]:routes)[states addObject:@{@"bundleID":@(key.c_str()),@"pair":@(route->pair),@"active":@(route->active()),@"error":@(route->error.c_str())}];
     NSDictionary* driverInfo=[NSDictionary dictionaryWithContentsOfFile:@"/Library/Audio/Plug-Ins/HAL/RMEChannelRouter.driver/Contents/Info.plist"];
     bool installed=[driverInfo[@"RMEBridgeABI"] unsignedIntValue]==kVersion &&[[NSFileManager defaultManager] fileExistsAtPath:@"/Library/PrivilegedHelperTools/com.geekaudio.RMEChannelRouter.Bridge"];
-    auto* s=bridge.shared();NSDictionary* snapshot=@{@"devices":devices,@"virtualDevices":@(virtualDevices),@"driverInstalled":@(installed),@"running":@(bridge.running()&&s&&s->alive()),@"desired":@(desired),@"error":@(engineError.c_str()),@"routes":states,@"inputFrames":@(s?s->inputFrames.load():0),@"outputFrames":@(s?s->outputFrames.load():0)};
+    auto* s=bridge.shared();NSDictionary* snapshot=@{@"devices":devices,@"virtualDevices":@(virtualDevices),@"driverInstalled":@(installed),@"running":@(bridge.running()&&s&&s->alive()),@"desired":@(desired),@"error":@(engineError.c_str()),@"routes":states,@"playingBundles":playingApplicationBundles(),@"inputFrames":@(s?s->inputFrames.load():0),@"outputFrames":@(s?s->outputFrames.load():0)};
     NSData* data=[NSJSONSerialization dataWithJSONObject:snapshot options:NSJSONWritingSortedKeys error:nil];if(!data)return nullptr;return strdup([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
 }}
 extern "C" char* RME_Start(const char* uid){@autoreleasepool {
@@ -85,4 +96,13 @@ extern "C" void RME_Tick(void){@autoreleasepool {
     if(changed){auto e=RME_Start(selectedUID.UTF8String);RME_Free(e);}else refreshRoutes();
 }}
 extern "C" void RME_SetRecordingLabels(int value){outputLabels=value!=0;bridge.setRecordingLabels(outputLabels);}
+extern "C" void RME_SetHiddenChannels(const int32_t* playback, size_t playbackCount,
+                                     const int32_t* recording, size_t recordingCount) {
+    EndpointMask hidden;
+    for (size_t i = 0; i < playbackCount; ++i)
+        if (playback[i] >= 0 && playback[i] < int32_t(kPairs)) hidden.set(playback[i]);
+    for (size_t i = 0; i < recordingCount; ++i)
+        if (recording[i] >= 0 && recording[i] < int32_t(kPairs)) hidden.set(kPairs + recording[i]);
+    bridge.setHiddenEndpoints(hidden);
+}
 extern "C" void RME_Free(char* s){free(s);}

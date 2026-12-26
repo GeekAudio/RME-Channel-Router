@@ -17,18 +17,27 @@ final class AudioService: @unchecked Sendable {
             }
         }
     }
-    func start(uid: String, rules: [RouteRule]) async throws {
+    func start(uid: String, rules: [RouteRule], visibility: ChannelVisibility) async throws {
         try await control {
             RME_Stop()
+            self.apply(visibility)
             self.apply(rules)
             let error = uid.withCString { RME_Start($0) }
             try self.consume(error)
         }
     }
+    func setChannelVisibility(_ value: ChannelVisibility) async {
+        try? await control { self.apply(value) }
+    }
     func setRecordingLabels(_ enabled: Bool) async { try? await control { RME_SetRecordingLabels(enabled ? 1 : 0) } }
     func shutdown() { queue.sync { RME_Stop() } }
     func stop() async { try? await control { RME_Stop() } }
     func synchronize(_ rules: [RouteRule]) async { try? await control { self.apply(rules) } }
+    private func apply(_ value: ChannelVisibility) {
+        let playback = value.hiddenPlayback.compactMap { Int32(exactly: $0) }
+        let recording = value.hiddenRecording.compactMap { Int32(exactly: $0) }
+        RME_SetHiddenChannels(playback, playback.count, recording, recording.count)
+    }
     private func apply(_ rules: [RouteRule]) {
         let wanted = Set(rules.map(\.bundleID))
         for bundle in appliedBundles.subtracting(wanted) {

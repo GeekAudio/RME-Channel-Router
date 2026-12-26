@@ -30,7 +30,7 @@ struct SettingsView: View {
                     Text("关闭窗口后继续在菜单栏运行。退出 App 后停止桥接，已分流的应用恢复原有输出。")
                         .font(.system(size: 11)).foregroundStyle(RouterTheme.secondary).padding(.top, 4)
                 }
-                if store.hardware?.isRME == true {
+                if store.hardware?.usesTotalMix == true {
                 SettingsGroup("录制通道") {
                     SettingsRow(title: "按硬件输出 / Loopback 命名", detail: "RME 录制通道可采用对应输出的名称，关闭后显示输入名称") {
                         Toggle("按硬件输出 / Loopback 命名", isOn: Binding(get: { store.preferences.recordingUsesOutputLabels }, set: { value in Task { await store.setRecordingLabels(value) } }))

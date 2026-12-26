@@ -5,4 +5,5 @@ struct RouteApp: Identifiable {
     var name: String
     var icon: NSImage?
     var running: Bool
+    var playing = false
 }

@@ -1,6 +1,8 @@
 #pragma once
 #include <atomic>
 #include <algorithm>
+#include <array>
+#include <bitset>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -12,9 +14,37 @@
 #include <mach/mach_time.h>
 
 namespace rme {
-constexpr uint32_t kMagic = 0x524d4531, kVersion = 2;
+constexpr uint32_t kMagic = 0x524d4531, kVersion = 3;
 constexpr uint32_t kPairs = 256, kFrames = 16384, kPeriod = 512;
+constexpr bool supportedSampleRate(uint64_t rate) { return rate >= 8000 && rate <= 768000; }
 constexpr const char* kService = "com.geekaudio.RMEChannelRouter.Bridge";
+using EndpointMask = std::bitset<kPairs * 2>;
+struct SharedEndpointMask {
+    std::atomic<uint64_t> revision{0};
+    std::array<std::atomic<uint64_t>, kPairs * 2 / 64> words{};
+
+    void store(const EndpointMask& mask) {
+        auto writing = revision.fetch_or(1, std::memory_order_acq_rel) | 1;
+        for (size_t i = 0; i < words.size(); ++i) {
+            uint64_t word = 0;
+            for (unsigned bit = 0; bit < 64; ++bit)
+                if (mask[i * 64 + bit]) word |= uint64_t{1} << bit;
+            words[i].store(word, std::memory_order_release);
+        }
+        revision.store(writing + 1, std::memory_order_release);
+    }
+
+    bool load(EndpointMask& mask) const {
+        auto before = revision.load(std::memory_order_acquire);
+        if (before & 1) return false;
+        for (size_t i = 0; i < words.size(); ++i) {
+            auto word = words[i].load(std::memory_order_acquire);
+            for (unsigned bit = 0; bit < 64; ++bit)
+                mask[i * 64 + bit] = (word >> bit) & 1;
+        }
+        return revision.load(std::memory_order_acquire) == before;
+    }
+};
 inline double ticksPerSecond() {
     static const double value=[] { mach_timebase_info_data_t t{}; mach_timebase_info(&t);
         return 1e9 * double(t.denom) / double(t.numer); }();
@@ -90,6 +120,8 @@ struct Shared {
     std::atomic<uint64_t> inputFrames{0},outputFrames{0},missingOutputFrames{0};
     SharedText inputNames[kPairs],outputNames[kPairs];
     History playback[kPairs],recording[kPairs];
+    // Output pair IDs occupy the first half; input pair IDs occupy the second.
+    SharedEndpointMask hiddenEndpoints;
     void publishClock(const Clock& c) {
         sequence.fetch_add(1,std::memory_order_acq_rel);
         host.store(c.host,std::memory_order_relaxed);sample.store(c.sample,std::memory_order_relaxed);
@@ -100,7 +132,7 @@ struct Shared {
             auto a=sequence.load(std::memory_order_acquire);if(a&1)continue;
             c.host=host.load(std::memory_order_relaxed);c.sample=int64_t(sample.load(std::memory_order_relaxed));
             c.generation=generation.load(std::memory_order_acquire);c.rate=rate.load(std::memory_order_acquire);
-            if(sequence.load(std::memory_order_acquire)==a)return c.host!=0 && c.rate>=8000 && c.rate<=384000;
+            if(sequence.load(std::memory_order_acquire)==a)return c.host!=0 && supportedSampleRate(c.rate);
         } return false;
     }
     bool alive() const {

@@ -7,6 +7,25 @@
 #include <libproc.h>
 #include <set>
 namespace rme {
+template<class FindOwner>
+NSString* applicationOwner(pid_t pid, NSString* processBundle, FindOwner findOwner) {
+    // WebKit may be launched by launchd rather than by the application it serves.
+    if ([processBundle hasPrefix:@"com.apple.WebKit."]) {
+        using ResponsiblePID = pid_t(*)(pid_t);
+        static const auto responsiblePID = reinterpret_cast<ResponsiblePID>(
+            dlsym(RTLD_DEFAULT,"responsibility_get_pid_responsible_for_pid"));
+        if (responsiblePID)
+            if (NSString* owner = findOwner(responsiblePID(pid))) return owner;
+    }
+    for (int depth = 0; depth < 16 && pid > 1; ++depth) {
+        if (NSString* owner = findOwner(pid)) return owner;
+        struct proc_bsdinfo info{};
+        if (proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&info,sizeof(info)) != sizeof(info)) break;
+        pid = info.pbi_ppid;
+    }
+    return nil;
+}
+
 inline NSArray<NSNumber*>* processObjects(NSString* bundle){
     NSMutableSet<NSNumber*>* roots=[NSMutableSet set];
     for(NSRunningApplication* app in NSWorkspace.sharedWorkspace.runningApplications)if([app.bundleIdentifier isEqualToString:bundle])[roots addObject:@(app.processIdentifier)];
@@ -14,22 +33,35 @@ inline NSArray<NSNumber*>* processObjects(NSString* bundle){
     for(auto object:objects(kAudioObjectSystemObject,kAudioHardwarePropertyProcessObjectList)){
         auto pid=property<pid_t>(object,kAudioProcessPropertyPID);if(pid<=1||pid==getpid())continue;
         NSString* processBundle=stringProperty(object,kAudioProcessPropertyBundleID);
-        bool match=[processBundle isEqualToString:bundle];
-        // WebKit launches its audio helpers through launchd. Use their responsible
-        // application to distinguish Safari's helpers from those of other WebKit hosts.
-        if(!match&&roots.count&&[processBundle hasPrefix:@"com.apple.WebKit."]){
-            using ResponsiblePID=pid_t(*)(pid_t);
-            static const auto responsiblePID=reinterpret_cast<ResponsiblePID>(dlsym(RTLD_DEFAULT,"responsibility_get_pid_responsible_for_pid"));
-            if(responsiblePID)match=[roots containsObject:@(responsiblePID(pid))];
-        }
-        pid_t current=pid;
-        for(int i=0;!match&&i<16&&current>1;i++){
-            if([roots containsObject:@(current)]){match=true;break;}
-            struct proc_bsdinfo info{};if(proc_pidinfo(current,PROC_PIDTBSDINFO,0,&info,sizeof(info))!=sizeof(info))break;current=info.pbi_ppid;
-        }
+        bool match=[processBundle isEqualToString:bundle] ||
+            (roots.count && applicationOwner(pid,processBundle,[&](pid_t candidate) {
+                return [roots containsObject:@(candidate)] ? bundle : nil;
+            }));
         if(match)[result addObject:@(object)];
     }
     return [result sortedArrayUsingSelector:@selector(compare:)];
+}
+
+inline NSArray<NSString*>* playingApplicationBundles() {
+    NSMutableDictionary<NSNumber*,NSString*>* roots = [NSMutableDictionary dictionary];
+    NSMutableSet<NSString*>* applications = [NSMutableSet set];
+    for (NSRunningApplication* app in NSWorkspace.sharedWorkspace.runningApplications) {
+        NSString* bundle = app.bundleIdentifier;
+        if (app.activationPolicy != NSApplicationActivationPolicyRegular || !bundle) continue;
+        roots[@(app.processIdentifier)] = bundle;
+        [applications addObject:bundle];
+    }
+    NSMutableSet<NSString*>* playing = [NSMutableSet set];
+    for (auto object : objects(kAudioObjectSystemObject,kAudioHardwarePropertyProcessObjectList)) {
+        if (!property<UInt32>(object,kAudioProcessPropertyIsRunningOutput)) continue;
+        auto pid = property<pid_t>(object,kAudioProcessPropertyPID);
+        if (pid <= 1 || pid == getpid()) continue;
+        NSString* bundle = stringProperty(object,kAudioProcessPropertyBundleID);
+        NSString* owner = [applications containsObject:bundle] ? bundle :
+            applicationOwner(pid,bundle,[&](pid_t candidate) { return roots[@(candidate)]; });
+        if (owner) [playing addObject:owner];
+    }
+    return [playing.allObjects sortedArrayUsingSelector:@selector(compare:)];
 }
 class ProcessRoute {
     AudioObjectID tap_=0;AudioDeviceID aggregate_=0;AudioDeviceIOProcID io_=nullptr;
@@ -37,10 +69,13 @@ class ProcessRoute {
     uint32_t tapChannel_=0,outputChannel_=0;bool mono_=false;std::atomic<float> gain_{1};
     static OSStatus callback(AudioDeviceID,const AudioTimeStamp*,const AudioBufferList* in,const AudioTimeStamp*,AudioBufferList* out,const AudioTimeStamp*,void* c){
         auto* self=static_cast<ProcessRoute*>(c);silence(out);auto frames=std::min(framesIn(in),framesIn(out));float gain=self->gain_.load();
-        for(uint32_t f=0;f<frames;f++){
-            float l=gain*channelSample(in,f,self->tapChannel_),r=gain*channelSample(in,f,self->tapChannel_+1);
-            addChannel(out,f,self->outputChannel_,self->mono_ ? (l+r)*0.5f : l);
-            if(!self->mono_)addChannel(out,f,self->outputChannel_+1,r);
+        ChannelCursor inputs(in, self->tapChannel_), outputs(out, self->outputChannel_);
+        auto inputLeft = inputs.next(), inputRight = inputs.next();
+        auto outputLeft = outputs.next(), outputRight = outputs.next();
+        for (uint32_t f=0; f<frames; ++f) {
+            float l = gain * inputLeft.read(f), r = gain * inputRight.read(f);
+            outputLeft.add(f,self->mono_ ? (l+r)*0.5f : l);
+            if (!self->mono_) outputRight.add(f,r);
         }
         limit(out);return 0;
     }

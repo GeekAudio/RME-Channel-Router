@@ -6,7 +6,10 @@ struct ApplicationRoutesView: View {
     @SceneStorage("router.applicationSearch") private var search = ""
     @SceneStorage("router.onlyAssigned") private var onlyAssigned = false
     private var items: [RouteApp] {
-        var all = store.runningApps.map { RouteApp(id: $0.id, name: $0.name, icon: $0.icon, running: true) }
+        let playing = store.snapshot.playingBundles
+        var all = store.runningApps.map {
+            RouteApp(id: $0.id, name: $0.name, icon: $0.icon, running: true, playing: playing.contains($0.id))
+        }
         for rule in store.rules where !all.contains(where: { $0.id == rule.bundleID }) {
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: rule.bundleID)
             all.append(RouteApp(id: rule.bundleID, name: rule.name, icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) }, running: false))
@@ -15,6 +18,7 @@ struct ApplicationRoutesView: View {
             (search.isEmpty || app.name.localizedCaseInsensitiveContains(search)) &&
             (!onlyAssigned || store.rules.contains { $0.bundleID == app.id })
         }.sorted { first, second in
+            if first.playing != second.playing { return first.playing }
             let leftPinned = store.rules.contains { $0.bundleID == first.id }
             let rightPinned = store.rules.contains { $0.bundleID == second.id }
             if leftPinned != rightPinned { return leftPinned }
@@ -38,8 +42,8 @@ struct ApplicationRoutesView: View {
                     .background(Color.primary.opacity(0.045), in: Capsule())
             }.frame(height: 38)
             if store.needsFullInstallation { InstallBanner(store: store) }
-            else if store.snapshot.virtualDevices == 0 {
-                RouterNotice(text: "驱动已安装。启动路由后若系统仍未显示通道设备，请重启 macOS。")
+            else if !store.snapshot.desired, store.hardware != nil {
+                RouterNotice(text: "点击「启动路由」后，所选通道会出现在系统声音设置。可在设置中启用登录时启动。")
             }
             if !store.snapshot.error.isEmpty { RouterNotice(text: store.snapshot.error, warning: true) }
             HStack(spacing: RouteRow.columnSpacing) {
@@ -69,7 +73,7 @@ struct ApplicationRoutesView: View {
                     }
                 }
             }
-            RouterNotice(text: store.hardware?.isRME == true ? "输出对应 TotalMix 的 Software Playback。使用 Straight playback 可独立播放；默认混音会同时汇总到 Main。" : "为应用选择所需的硬件输出通道。")
+            RouterNotice(text: store.hardware?.usesTotalMix == true ? "输出对应 TotalMix 的 Software Playback。使用 Straight playback 可独立播放。" : "为应用选择所需的硬件输出通道。")
         }.padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 12)
     }
 }

@@ -17,6 +17,7 @@ final class RouterStore {
     @ObservationIgnored private let defaultsKey = "RMEChannelRouter.preferences.v1"
     var hardware: AudioHardware? { snapshot.devices.first { $0.uid == preferences.deviceUID } }
     var rules: [RouteRule] { preferences.rules[preferences.deviceUID] ?? [] }
+    var channelVisibility: ChannelVisibility { preferences.channelVisibility?[preferences.deviceUID] ?? ChannelVisibility() }
     var activeCount: Int { snapshot.routes.filter(\.active).count }
     var driverInstalled: Bool { snapshot.driverInstalled }
     var installedInApplications: Bool { Bundle.main.bundleURL.deletingLastPathComponent().path == "/Applications" }
@@ -82,7 +83,7 @@ final class RouterStore {
         let granted = hardware.inputChannels == 0 ? true : await AVCaptureDevice.requestAccess(for: .audio)
         guard granted else { message = "请在系统设置 → 隐私与安全性 → 麦克风中允许 RME Channel Router，以读取 声卡录制通道。"; return }
         do {
-            try await audio.start(uid: preferences.deviceUID, rules: rules)
+            try await audio.start(uid: preferences.deviceUID, rules: rules, visibility: channelVisibility)
             preferences.resumeOnLaunch = true; persist()
         } catch { message = error.localizedDescription }
         await refresh()
@@ -108,6 +109,18 @@ final class RouterStore {
     func setRecordingLabels(_ value: Bool) async {
         preferences.recordingUsesOutputLabels = value; persist()
         await audio.setRecordingLabels(value); await refresh()
+    }
+    func setChannelVisibility(_ value: ChannelVisibility, for deviceUID: String) async -> Bool {
+        guard !busy, hardware?.uid == deviceUID else { return false }
+        busy = true
+        defer { busy = false }
+        await audio.setChannelVisibility(value)
+        var byDevice = preferences.channelVisibility ?? [:]
+        byDevice[deviceUID] = value
+        preferences.channelVisibility = byDevice
+        persist()
+        await refresh()
+        return true
     }
     var legacyRules: [RouteRule] {
         guard let hardware, rules.isEmpty else { return [] }

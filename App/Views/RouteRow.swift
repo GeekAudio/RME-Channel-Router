@@ -24,11 +24,12 @@ struct RouteRow: View {
         if let error = status?.error, !error.isEmpty { return error }
         if status?.active == true { return "正在分流" }
         if rule != nil { return enabled ? "等待应用音频" : "已保存分配" }
+        if app.playing { return "正在输出音频" }
         return app.running ? "跟随系统默认输出" : "应用未运行"
     }
     private var statusColor: Color {
         if let error = status?.error, !error.isEmpty { return RouterTheme.accent }
-        return status?.active == true ? RouterTheme.green : RouterTheme.secondary
+        return status?.active == true || app.playing ? RouterTheme.green : RouterTheme.secondary
     }
     var body: some View {
         HStack(spacing: Self.columnSpacing) {
@@ -46,7 +47,7 @@ struct RouteRow: View {
             Picker("\(app.name) 输出通道", selection: Binding(get: { selectedOutput }, set: { value in choose(value) })) {
                 Text("系统默认").tag(-1)
                 if let rule, !outputs.contains(where: { $0.id == selectedOutput }) { Text("\(rule.outputName ?? "通道 \(rule.pair * 2 + 1)/\(rule.pair * 2 + 2)") · 不可用").tag(selectedOutput) }
-                ForEach(outputs) { Text($0.name).tag($0.id) }
+                ForEach(outputs) { Text($0.displayName).monospacedDigit().tag($0.id) }
             }.pickerStyle(.menu).labelsHidden().controlSize(.small)
                 .frame(width: Self.outputWidth, alignment: .leading).disabled(outputs.isEmpty)
                 .accessibilityIdentifier("router.output.\(app.id)")

@@ -10,7 +10,7 @@ macOS 的通道拆分驱动和配套路由 App。参考 Windows RME WDM 的立�
 
 App、HAL 驱动与桥接服务采用 ad-hoc 签名，安装包未经 Developer ID 签名或 Apple 公证。将安装包和校验文件放在同一目录，可运行 `shasum -a 256 -c SHA256SUMS.txt` 核对。
 
-1. 使用 RME 声卡时，先安装对应型号的 RME 官方驱动并连接声卡。
+1. 连接声卡并确认「音频 MIDI 设置」能看到设备。需要驱动的机型先安装对应的 RME 官方驱动。选择 Class Compliant 模式时使用 macOS 提供的 USB 音频支持。
 2. 打开完整安装包，按提示安装，然后重启 Mac。
 3. 从「应用程序」打开 RME Channel Router，选中声卡并点击「启动路由」。所选声卡有输入通道时，按提示允许麦克风访问。
 
@@ -20,16 +20,28 @@ App、HAL 驱动与桥接服务采用 ad-hoc 签名，安装包未经 Developer 
 - **应用分流**。打开目标应用，在 Router 的「应用分流」页为该应用选择输出通道。按 macOS 提示允许系统音频录制。选择「系统默认」可让该应用恢复跟随系统输出。Router 按进程归属识别 Safari 的 WebKit 音频进程。
 - **后台运行与设置**。关闭窗口后 Router 继续在菜单栏运行。退出 App 会停止桥接和进程分流。右上角齿轮可打开设置，启用登录启动和窗口置顶。界面深浅跟随系统，字号固定。
 
+从 0.2.2 起，在「通道设备 → 系统显示…」可分别勾选播放和录制通道。路由运行时点击「确定」，系统设备列表会实时更新。每张声卡独立保存勾选，默认显示全部。Digiface USB 的设备名称示例为 `RME 播放 · ADAT 01/02` 和 `RME 录制 · ADAT 01/02`。应用分流列表优先显示 Core Audio 正在输出音频的应用。
+
 ## 声卡与通道布局
 
-播放与录制方向分别按 Core Audio 通道配对，组数随声卡和采样率变化。
+0.2.2 通过厂商、型号、设备名称和 UID 识别 RME 声卡。选择声卡后，Router 按 Core Audio 实际提供的输入和输出分别配对，组数随硬件模式、扩展端口和采样率变化。
+
+| 系列 | 适配范围 |
+| --- | --- |
+| Fireface、Babyface | UC、UCX、UFX、400、800、802 和 Babyface 各代 |
+| Digiface、MADIface | USB、AES、AVB、Dante、Ravenna、Pro、XT 等机型 |
+| HDSP、HDSPe、Hammerfall | Multiface、RPM、RayDAT、AIO、AES、MADI、MADI FX、AoX 等 |
+| ADI-2、ADI-2/4、OctaMic XTC | 按当前 USB 音频模式读取通道，保留实际输入名称 |
+| USB.IO、USB.MADI | 使用驱动向 Core Audio 提供的通道布局 |
+
+可用性取决于当前 macOS 和厂商驱动能否提供音频设备。通过 ADAT、MADI 或网络接入的扩展设备使用主声卡公开的通道。各系列的 Mac 驱动与连接模式可查阅 [RME 官方下载页](https://rme-audio.de/downloads.html)。
 
 | 声卡 | 采样率 | 播放 | 录制 |
 | --- | --- | ---: | ---: |
 | Fireface UFX | 44.1 kHz | 15 组 | 15 组 |
 | Digiface USB | 48 kHz | 17 组（含 Phones 33/34） | 16 组 |
 
-- 支持 RME 及通过 USB、FireWire、PCI 或 Thunderbolt 连接的兼容 Core Audio 声卡。每个方向最多 512 路，支持单向设备和 8–384 kHz Float32 PCM 流。奇数布局的最后一路按单声道处理，录制时复制到左右声道，播放时取左右平均值。
+- 支持 RME 及通过 USB、FireWire、PCI 或 Thunderbolt 连接的兼容 Core Audio 声卡。每个方向最多 512 路，支持单向设备和 8–768 kHz Float32 PCM 流。奇数布局的最后一路按单声道处理，录制时复制到左右声道，播放时取左右平均值。
 - 应用分流规则按声卡保存。采样率或通道数改变时，Router 重新枚举并按通道名匹配原有规则。找不到对应输出时暂停该规则。旧版仅有驱动 UID 的规则可在设置中手动导入。
 - 通道名称以硬件报告为准。TotalMix 的 Main、Phones 1 和 Phones 2 是已分配的硬件输出。在 Fireface UFX 上，常见分配为 AN 1/2、PH 9/10 和 PH 11/12。
 
@@ -55,7 +67,7 @@ bash script/package.sh
 
 测试覆盖 UFX、Digiface、单向及奇数通道枚举、通道名重定位、设备身份隔离、30 路信号的映射、多录制客户端读取、格式拒绝、采样率属性、时钟、环形历史缓冲、失效数据、非数值数据、XPC 内存映射和无效命令。
 
-已在 Digiface USB（48 kHz）上实测 Safari 分流至 Phones 33/34，TotalMix 左右声道均有电平，耳机可听到测试音。Loopback 录制、热插拔、切换采样率和长期稳定性仍需实机验证。
+Digiface USB（48 kHz）已实测系统设备勾选、排序和恢复。此前 Safari 分流至 Phones 33/34 时，TotalMix 左右声道均有电平，耳机可听到测试音。其他系列的识别与通道布局通过模拟数据验证。高采样率、大通道数持续收发、Loopback 录制和热插拔仍需对应硬件实测。
 
 ## 结构
 
