@@ -4,9 +4,9 @@ macOS 的通道拆分驱动和配套路由 App。参考 Windows RME WDM 的立�
 
 ## 下载与安装
 
-支持 macOS 14.2 及以上，安装包同时支持 Intel 和 Apple 芯片，内含 App 0.2.1、HAL 驱动 0.2.0 和桥接服务。请登录有仓库访问权限的 GitHub 账号下载。
+支持 macOS 14.2 及以上，适用于 Intel 和 Apple 芯片。完整安装包包含 0.2.2 版 App、HAL 驱动和桥接服务。
 
-[下载 v0.2.1 完整安装包](https://github.com/GeekAudio/RME-Channel-Router/releases/download/v0.2.1/RME-Channel-Router-0.2.1.pkg) · [SHA-256 校验文件](https://github.com/GeekAudio/RME-Channel-Router/releases/download/v0.2.1/SHA256SUMS.txt)
+[下载 v0.2.2 完整安装包](https://github.com/GeekAudio/RME-Channel-Router/releases/download/v0.2.2/RME-Channel-Router-0.2.2.pkg) · [SHA-256 校验文件](https://github.com/GeekAudio/RME-Channel-Router/releases/download/v0.2.2/SHA256SUMS.txt)
 
 App、HAL 驱动与桥接服务采用 ad-hoc 签名，安装包未经 Developer ID 签名或 Apple 公证。将安装包和校验文件放在同一目录，可运行 `shasum -a 256 -c SHA256SUMS.txt` 核对。
 
@@ -14,13 +14,25 @@ App、HAL 驱动与桥接服务采用 ad-hoc 签名，安装包未经 Developer 
 2. 打开完整安装包，按提示安装，然后重启 Mac。
 3. 从「应用程序」打开 RME Channel Router，选中声卡并点击「启动路由」。所选声卡有输入通道时，按提示允许麦克风访问。
 
+## 界面截图
+
+| 为应用指定输出 | 分别查看播放与录制状态 |
+| --- | --- |
+| ![应用分流，Safari 走 Phones，音乐走 ADAT](docs/screenshots/applications.png) | ![通道设备的播放和录制各有状态列](docs/screenshots/channels.png) |
+| **选择系统可见的通道** | **深色模式** |
+| ![按方向独立勾选系统设备](docs/screenshots/selection.png) | ![深色模式下的通道设备](docs/screenshots/channels-dark.png) |
+
+截图使用 Digiface USB 的通道布局和示例应用分配，设备序列号已隐藏。
+
 ## 选择系统通道与应用输出
 
-- **系统播放与录制**。在「通道设备」查看通道名称，再到「系统设置 → 声音」或录制软件中选择所需设备，例如 `RME AN 1/2 · 播放` 或 `RME AN 1/2 · 录制`。
+- **系统播放与录制**。在「通道设备」查看通道名称，再到「系统设置 → 声音」或录制软件中选择所需设备。
 - **应用分流**。打开目标应用，在 Router 的「应用分流」页为该应用选择输出通道。按 macOS 提示允许系统音频录制。选择「系统默认」可让该应用恢复跟随系统输出。Router 按进程归属识别 Safari 的 WebKit 音频进程。
 - **后台运行与设置**。关闭窗口后 Router 继续在菜单栏运行。退出 App 会停止桥接和进程分流。右上角齿轮可打开设置，启用登录启动和窗口置顶。界面深浅跟随系统，字号固定。
 
 从 0.2.2 起，在「通道设备 → 系统显示…」可分别勾选播放和录制通道。路由运行时点击「确定」，系统设备列表会实时更新。每张声卡独立保存勾选，默认显示全部。Digiface USB 的设备名称示例为 `RME 播放 · ADAT 01/02` 和 `RME 录制 · ADAT 01/02`。应用分流列表优先显示 Core Audio 正在输出音频的应用。
+
+播放和录制各有独立的状态列。「可用」表示系统已识别该设备，「使用中」表示有应用正在使用该虚拟设备，「已隐藏」表示它已从系统设备列表中隐藏。仅一侧有通道时，另一侧显示「—」。应用分流可以直接走硬件输出，具体分流情况请看「应用分流」页。
 
 ## 声卡与通道布局
 

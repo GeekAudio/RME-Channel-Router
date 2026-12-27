@@ -37,9 +37,16 @@ NSArray* pairList(AudioDeviceID id, bool in, unsigned count, unsigned aliasOutpu
 }
 }
 extern "C" char* RME_CopySnapshot(void){@autoreleasepool {
-    NSMutableArray* devices=[NSMutableArray array];unsigned virtualDevices=0;
+    NSMutableArray* devices=[NSMutableArray array];
+    NSMutableDictionary* endpoints=[NSMutableDictionary dictionary];
     for(auto d:objects(kAudioObjectSystemObject,kAudioHardwarePropertyDevices)){
-        NSString* uid=stringProperty(d,kAudioDevicePropertyDeviceUID);if([uid hasPrefix:@"com.geekaudio.rme."])virtualDevices++;
+        NSString* uid=stringProperty(d,kAudioDevicePropertyDeviceUID);
+        if ([uid hasPrefix:@"com.geekaudio.rme."]) {
+            bool alive = property<UInt32>(d,kAudioDevicePropertyDeviceIsAlive) != 0;
+            bool inUse = alive && property<UInt32>(d,kAudioDevicePropertyDeviceIsRunningSomewhere) != 0;
+            endpoints[uid] = @{@"alive":@(alive), @"inUse":@(inUse)};
+            continue;
+        }
         if(!isSelectableHardware(d))continue;
         auto inputs = channels(d,kAudioObjectPropertyScopeInput);
         auto outputs = channels(d,kAudioObjectPropertyScopeOutput);
@@ -59,7 +66,14 @@ extern "C" char* RME_CopySnapshot(void){@autoreleasepool {
     NSMutableArray* states=[NSMutableArray array];for(const auto& [key,route]:routes)[states addObject:@{@"bundleID":@(key.c_str()),@"pair":@(route->pair),@"active":@(route->active()),@"error":@(route->error.c_str())}];
     NSDictionary* driverInfo=[NSDictionary dictionaryWithContentsOfFile:@"/Library/Audio/Plug-Ins/HAL/RMEChannelRouter.driver/Contents/Info.plist"];
     bool installed=[driverInfo[@"RMEBridgeABI"] unsignedIntValue]==kVersion &&[[NSFileManager defaultManager] fileExistsAtPath:@"/Library/PrivilegedHelperTools/com.geekaudio.RMEChannelRouter.Bridge"];
-    auto* s=bridge.shared();NSDictionary* snapshot=@{@"devices":devices,@"virtualDevices":@(virtualDevices),@"driverInstalled":@(installed),@"running":@(bridge.running()&&s&&s->alive()),@"desired":@(desired),@"error":@(engineError.c_str()),@"routes":states,@"playingBundles":playingApplicationBundles(),@"inputFrames":@(s?s->inputFrames.load():0),@"outputFrames":@(s?s->outputFrames.load():0)};
+    auto* s=bridge.shared();
+    NSDictionary* snapshot=@{
+        @"devices":devices, @"virtualDevices":@(endpoints.count), @"endpoints":endpoints,
+        @"driverInstalled":@(installed), @"running":@(bridge.running()&&s&&s->alive()),
+        @"desired":@(desired), @"error":@(engineError.c_str()), @"routes":states,
+        @"playingBundles":playingApplicationBundles(),
+        @"inputFrames":@(s?s->inputFrames.load():0), @"outputFrames":@(s?s->outputFrames.load():0)
+    };
     NSData* data=[NSJSONSerialization dataWithJSONObject:snapshot options:NSJSONWritingSortedKeys error:nil];if(!data)return nullptr;return strdup([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
 }}
 extern "C" char* RME_Start(const char* uid){@autoreleasepool {

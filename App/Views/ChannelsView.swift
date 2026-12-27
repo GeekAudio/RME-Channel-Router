@@ -28,8 +28,7 @@ struct ChannelsView: View {
                 }
             }.frame(height: 32)
             if store.hardware != nil {
-                ChannelTableView(rows: rows, running: store.snapshot.running, installed: store.driverInstalled,
-                                 visibility: store.channelVisibility)
+                ChannelTableView(rows: rows, snapshot: store.snapshot, visibility: store.channelVisibility)
                 RouterNotice(text: store.hardware?.usesTotalMix == true ? "在 TotalMix 打开 Loopback 后，对应录制通道会接收输出混音。可用通道随声卡模式和采样率变化。" : "可用的播放与录制通道由声卡当前模式和采样率决定。")
             } else {
                 VStack(spacing: 12) {

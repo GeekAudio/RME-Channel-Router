@@ -48,9 +48,29 @@ struct RouteStatus: Codable, Equatable, Sendable {
     var active: Bool
     var error: String
 }
+struct EndpointActivity: Codable, Equatable, Sendable {
+    var alive: Bool
+    var inUse: Bool
+}
+enum ChannelDirection: String {
+    case playback = "output"
+    case recording = "input"
+
+    var title: String { self == .playback ? "播放" : "录制" }
+}
+enum ChannelStatus: String {
+    case hidden = "已隐藏"
+    case missingDriver = "待安装"
+    case stopped = "未启动"
+    case waiting = "等待连接"
+    case unavailable = "未就绪"
+    case ready = "可用"
+    case active = "使用中"
+}
 struct AudioSnapshot: Codable, Equatable, Sendable {
     var devices: [AudioHardware] = []
     var virtualDevices = 0
+    var endpoints: [String: EndpointActivity] = [:]
     var driverInstalled = false
     var running = false
     var desired = false
@@ -59,6 +79,16 @@ struct AudioSnapshot: Codable, Equatable, Sendable {
     var playingBundles: Set<String> = []
     var inputFrames: UInt64 = 0
     var outputFrames: UInt64 = 0
+
+    func status(for pair: ChannelPair, direction: ChannelDirection, visibility: ChannelVisibility) -> ChannelStatus {
+        let hidden = direction == .playback ? visibility.hiddenPlayback : visibility.hiddenRecording
+        if hidden.contains(pair.id) { return .hidden }
+        guard driverInstalled else { return .missingDriver }
+        guard running else { return desired ? .waiting : .stopped }
+        let uid = "com.geekaudio.rme.\(direction.rawValue).\(pair.id + 1)"
+        guard let endpoint = endpoints[uid], endpoint.alive else { return .unavailable }
+        return endpoint.inUse ? .active : .ready
+    }
 }
 struct RouteRule: Codable, Equatable, Sendable {
     var bundleID: String

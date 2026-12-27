@@ -1,7 +1,7 @@
 RME Channel Router 0.1.1 / build 2 — Mole-style UI refactor
 
 Reference:
-- User-supplied /Users/geek/Downloads/Mole.dmg, mounted read-only.
+- User-supplied Mole.dmg, mounted read-only.
 - Mole 1.18.0 / build 343; native SwiftUI/AppKit frameworks confirmed in bundle dependencies.
 - Observed main hierarchy: centered capsule navigation, page toolbar, full-width scrolling content.
 - The supplied bundle contains binaries/resources; this refactor follows its observable UI hierarchy rather than claiming identical private source implementation.
