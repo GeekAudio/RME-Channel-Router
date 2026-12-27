@@ -2,6 +2,8 @@
 
 macOS 的通道拆分驱动和配套路由 App。参考 Windows RME WDM 的立体声通道划分，从 Core Audio 读取硬件的输入、输出和通道名称，让各组通道可在系统中独立选择，也可为 Safari 等应用指定输出。由 GeekAudio 独立开发。
 
+**源码公开，非商业用途免费。** 项目代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)，商业用途需另行取得授权。第三方商标、图标及其他素材的权利归各自权利人所有。
+
 ## 下载与安装
 
 支持 macOS 14.2 及以上，适用于 Intel 和 Apple 芯片。完整安装包包含 0.2.2 版 App、HAL 驱动和桥接服务。
